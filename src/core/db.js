@@ -197,7 +197,11 @@ const MIGRATIONS = [
   ALTER TABLE supplier_ledger ADD COLUMN phone_id TEXT;
   CREATE UNIQUE INDEX idx_supledger_phone_id ON supplier_ledger(phone_id) WHERE phone_id IS NOT NULL;
   `,
-  // ---- v8, v9 ... add future changes here (never edit the ones above) ------
+  // ---- v8: items returned by the customer after the sale (the bill keeps what was sold + how much came back) ------
+  `
+  ALTER TABLE sale_items ADD COLUMN ret_qty REAL NOT NULL DEFAULT 0;
+  `,
+  // ---- v9, v10 ... add future changes here (never edit the ones above) ------
 ];
 
 

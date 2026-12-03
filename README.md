@@ -264,3 +264,7 @@ Settings -> **Stock online for the phone**: GitHub token (sirf "gist" permission
 - Online stock key: a failed "Connect" no longer wipes a working connection; **Change key** (Settings) keeps the phone link; the key's expiry date is shown; the phone gets a renewed key by itself and keeps the connection in 3 places so a browser clean-up cannot lose it.
 - Faster: laptop sends changes within ~3 s and looks for phone bills every ~12 s (screen refreshes by itself); phone checks every 8 s while open (nothing downloaded when nothing changed).
 - `update.bat`: one double-click does commit + push + new tag + checks the phone page.
+
+## v1.2.1
+- New Sale / Edit bill: the bill grows with its items — every item is visible, no small scroll box; the totals are compact.
+- Edit bill: **Return** box under each item. Returned goods go back to stock, the amount comes off the bill (udhar shrinks, or the amount received is lowered), and the receipt says “Returned: 1 of Jug  - Rs 300”. Reports count only what the customer kept.

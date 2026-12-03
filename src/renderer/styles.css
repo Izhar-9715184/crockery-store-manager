@@ -536,3 +536,25 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, var(--surface)
 :root[data-theme="dark"] .hero b { color: #f6e2a8; }
 :root[data-theme="dark"] .hero .btn { background: rgba(255,255,255,.07); border-color: #3a3e45; color: #f2f0ea; }
 :root[data-theme="dark"] .hero .btn.primary { background: linear-gradient(135deg, #2fd6a8, #14997a); color: #04241c; border-color: transparent; }
+
+/* ---- v1.2.1: the bill grows with its items (no little scroll box); everything stays visible, the page itself scrolls if there are very many ---- */
+[hidden] { display: none !important; }
+.sale-layout { height: auto; align-items: start; }
+.sale-left { height: auto; position: sticky; top: 0; max-height: calc(100vh - 112px); }
+.sale-right { height: auto; }
+.sale-right .card { flex: none; min-height: 0; overflow: visible; }
+.cart { flex: none; overflow: visible; min-height: 70px; }
+.cart table td { padding: 5px 8px; }
+.cart thead th { padding: 7px 8px; }
+.cart td .small { font-size: 11.5px; line-height: 1.25; }
+.cart-foot { padding: 10px 16px; }
+.sum-mini { font-size: 13px; color: var(--muted, #6b7a72); margin-bottom: 6px; }
+.sum-mini b { color: var(--ink, #14261f); }
+.foot-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.foot-grid .f { margin: 0; }
+.foot-grid input { width: 100%; text-align: right; }
+.sum-row.total { font-size: 21px; padding: 4px 0; }
+.sale-top { padding: 10px 16px; gap: 6px; }
+.retline { margin-top: 3px; font-size: 12px; color: var(--muted, #6b7a72); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.retline .ret { width: 58px; padding: 2px 6px; border-color: #e9c3c0; background: #fff7f6; }
+.retrow, tr.retrow td { color: #a1291d; font-size: 12.5px; }

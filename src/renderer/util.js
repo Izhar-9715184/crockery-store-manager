@@ -222,12 +222,15 @@ function shopHeader(s, title = '', sub = '') {
     ${title ? `<div class="inv-title"><b>${esc(title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div>` : ''}</div>`;
 }
 
+const grossOf = (sale) => sale.items.reduce((s, i) => s + i.qty * i.price, 0);
+const retOfSale = (sale) => sale.items.reduce((s, i) => s + (i.ret_qty || 0) * i.price, 0);
 const uOf = (i) => (i.unit && i.unit !== 'pcs' ? ' ' + esc(i.unit) : '');
 function invoiceHtml(sale, s = App.settings, paper = paperOf(s)) {
   const cancelled = sale.status === 'cancelled';
   if (paper === 'thermal') {
     const rows = sale.items.map((i) => `<tr><td colspan="3" class="nm">${esc(i.name)}</td></tr>
-      <tr><td>${qty(i.qty)}${uOf(i)} × ${qty(i.price)}</td><td></td><td class="r">${qty(i.total)}</td></tr>`).join('');
+      <tr><td>${qty(i.qty)}${uOf(i)} × ${qty(i.price)}</td><td></td><td class="r">${qty(i.qty * i.price)}</td></tr>
+      ${i.ret_qty > 0 ? `<tr class="retrow"><td colspan="2">Returned ${qty(i.ret_qty)}${uOf(i)}</td><td class="r">- ${qty(i.ret_qty * i.price)}</td></tr>` : ''}`).join('');
     return `<div class="inv thermal">
       <div class="th-head"><div class="inv-logo">${initialOf(s)}</div><div class="inv-name">${esc(s.shop_name)}</div>
         <div class="th-sub">${esc(s.shop_address || '')}${s.shop_phone ? '<br>Phone: ' + esc(s.shop_phone) : ''}</div></div>
@@ -236,7 +239,8 @@ function invoiceHtml(sale, s = App.settings, paper = paperOf(s)) {
       ${cancelled ? '<div class="stamp">CANCELLED</div>' : ''}
       <table><tbody>${rows}</tbody></table>
       <div class="tot">
-        <div><span>Subtotal</span><span>${money(sale.subtotal)}</span></div>
+        <div><span>Subtotal</span><span>${money(grossOf(sale))}</span></div>
+        ${retOfSale(sale) > 0 ? `<div class="retrow"><span>Returned items</span><span>- ${money(retOfSale(sale))}</span></div>` : ''}
         ${sale.discount > 0 ? `<div><span>Discount</span><span>- ${money(sale.discount)}</span></div>` : ''}
         <div class="grand"><span>TOTAL</span><span>${money(sale.total)}</span></div>
         <div><span>Received</span><span>${money(sale.paid)}</span></div>
@@ -247,7 +251,8 @@ function invoiceHtml(sale, s = App.settings, paper = paperOf(s)) {
       <div class="th-thanks">${esc(s.invoice_footer || 'Thank you for shopping with us!')}</div></div>`;
   }
   const rows = sale.items.map((i, n) => `<tr><td class="c">${n + 1}</td><td>${esc(i.name)}</td>
-      <td class="r">${qty(i.qty)}${uOf(i)}</td><td class="r">${qty(i.price)}</td><td class="r"><b>${qty(i.total)}</b></td></tr>`).join('');
+      <td class="r">${qty(i.qty)}${uOf(i)}</td><td class="r">${qty(i.price)}</td><td class="r"><b>${qty(i.qty * i.price)}</b></td></tr>
+      ${i.ret_qty > 0 ? `<tr class="retrow"><td></td><td colspan="3">Returned: ${qty(i.ret_qty)}${uOf(i)} of ${esc(i.name)}</td><td class="r">- ${qty(i.ret_qty * i.price)}</td></tr>` : ''}`).join('');
   const addr = [sale.customer_phone, sale.customer_address].filter(Boolean).join(' · ');
   return `<div class="inv ${paper}">
     ${shopHeader(s, 'INVOICE', sale.due > 0 ? 'Credit Memo' : 'Cash Memo')}
@@ -262,7 +267,8 @@ function invoiceHtml(sale, s = App.settings, paper = paperOf(s)) {
         <div class="inv-words"><div class="inv-k">Amount in words</div><div>${esc(amountWords(sale.total))}</div>
           ${sale.note ? `<div class="inv-k" style="margin-top:8px">Note</div><div>${esc(sale.note)}</div>` : ''}</div>
         <div class="inv-totals">
-          <div class="row"><span>Subtotal</span><span>${money(sale.subtotal)}</span></div>
+          <div class="row"><span>Subtotal</span><span>${money(grossOf(sale))}</span></div>
+          ${retOfSale(sale) > 0 ? `<div class="row retrow"><span>Returned items</span><span>- ${money(retOfSale(sale))}</span></div>` : ''}
           ${sale.discount > 0 ? `<div class="row"><span>Discount</span><span>- ${money(sale.discount)}</span></div>` : ''}
           <div class="row grand"><span>Total</span><span>${money(sale.total)}</span></div>
           <div class="row"><span>Received</span><span>${money(sale.paid)}</span></div>
@@ -440,7 +446,7 @@ async function showInvoice(saleId, { onChange } = {}) {
         onClick: async () => {
           const prods = await rpc('listProducts', { limit: 5000 });
           App.cart = {
-            items: sale.items.map((i) => { const p = prods.find((x) => x.id === i.product_id) || {}; return { product_id: i.product_id, name: i.name, qty: i.qty, price: i.price, stock: (p.stock || 0) + i.qty, unit: p.unit || '' }; }),
+            items: sale.items.map((i) => { const p = prods.find((x) => x.id === i.product_id) || {}; return { product_id: i.product_id, name: i.name, qty: i.qty, ret: i.ret_qty || 0, price: i.price, stock: (p.stock || 0) + i.qty - (i.ret_qty || 0), unit: p.unit || '' }; }),
             customer_id: sale.customer_id ? String(sale.customer_id) : '', discount: sale.discount ? String(sale.discount) : '',
             paid: String(sale.paid), method: sale.method || 'cash', note: sale.note || '', date: sale.date,
             editing: { id: sale.id, invoice_no: sale.invoice_no },

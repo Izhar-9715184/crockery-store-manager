@@ -545,8 +545,11 @@ function createService(store) {
       const qty = num(it.qty, `Quantity of ${prod.name}`);
       if (qty <= 0) fail(`Quantity of ${prod.name} must be greater than zero`);
       const price = r2(num(it.price, `Price of ${prod.name}`, { min: 0 }));
-      lines.push({ prod, qty, price, cost: oldCost.has(prod.id) ? oldCost.get(prod.id) : prod.cost_price });
-      need.set(prod.id, (need.get(prod.id) || 0) + qty);
+      const ret = it.ret === undefined || it.ret === null || it.ret === '' ? 0 : num(it.ret, `Returned quantity of ${prod.name}`, { min: 0 });
+      if (ret > qty + 1e-9) fail(`Returned quantity of ${prod.name} (${ret}) is more than the sold quantity (${qty})`);
+      const net = Math.round((qty - ret) * 1e6) / 1e6;     // what the customer really kept
+      lines.push({ prod, qty, ret, net, price, cost: oldCost.has(prod.id) ? oldCost.get(prod.id) : prod.cost_price });
+      need.set(prod.id, (need.get(prod.id) || 0) + net);
     }
     if (settings.allow_negative_stock !== '1') {
       for (const [pid, q] of need) {
@@ -555,7 +558,7 @@ function createService(store) {
       }
     }
 
-    const subtotal = r2(lines.reduce((s, l) => s + r2(l.qty * l.price), 0));
+    const subtotal = r2(lines.reduce((s, l) => s + r2(l.net * l.price), 0));
     const discount = r2(num(input.discount, 'Discount', { min: 0, allowEmpty: true }));
     if (discount > subtotal) fail('Discount cannot be more than the bill total');
     const total = r2(subtotal - discount);
@@ -564,7 +567,7 @@ function createService(store) {
     if (paid > total + 0.004) fail('Amount received cannot be more than the bill total');
     const due = r2(total - paid);
     if (due > 0 && !customer) fail('Please select a customer for an udhar (credit) sale');
-    const cost = r2(lines.reduce((s, l) => s + l.qty * l.cost, 0));
+    const cost = r2(lines.reduce((s, l) => s + l.net * l.cost, 0));
     const profit = r2(total - cost);
     return { saleDate, customer, lines, subtotal, discount, total, paid, due, profit, method: clean(input.method) || 'cash', note: clean(input.note) };
   }
@@ -573,14 +576,16 @@ function createService(store) {
   function writeSaleBody(saleId, invoice_no, P) {
     for (const l of P.lines) {
       store.run(
-        `INSERT INTO sale_items(sale_id,product_id,name,qty,price,cost,total) VALUES(?,?,?,?,?,?,?)`,
-        saleId, l.prod.id, l.prod.name, l.qty, l.price, l.cost, r2(l.qty * l.price)
+        `INSERT INTO sale_items(sale_id,product_id,name,qty,price,cost,total,ret_qty) VALUES(?,?,?,?,?,?,?,?)`,
+        saleId, l.prod.id, l.prod.name, l.qty, l.price, l.cost, r2(l.net * l.price), l.ret
       );
-      store.run(
-        `INSERT INTO stock_moves(product_id,date,type,qty,cost_price,ref_id,note) VALUES(?,?,?,?,?,?,?)`,
-        l.prod.id, P.saleDate, 'sale', -l.qty, l.cost, saleId, invoice_no
-      );
-      store.run('UPDATE products SET stock = stock - ? WHERE id = ?', l.qty, l.prod.id);
+      if (l.net > 0) {
+        store.run(
+          `INSERT INTO stock_moves(product_id,date,type,qty,cost_price,ref_id,note) VALUES(?,?,?,?,?,?,?)`,
+          l.prod.id, P.saleDate, 'sale', -l.net, l.cost, saleId, invoice_no + (l.ret > 0 ? ` (${l.ret} returned)` : '')
+        );
+        store.run('UPDATE products SET stock = stock - ? WHERE id = ?', l.net, l.prod.id);
+      }
     }
     if (P.due > 0) {
       store.run(
@@ -625,7 +630,7 @@ function createService(store) {
       const oldCost = new Map();
       for (const it of old.items) if (!oldCost.has(it.product_id)) oldCost.set(it.product_id, it.cost);
       // give the old goods back first, so the stock check sees the true available stock
-      for (const it of old.items) store.run('UPDATE products SET stock = stock + ? WHERE id = ?', it.qty, it.product_id);
+      for (const it of old.items) store.run('UPDATE products SET stock = stock + ? WHERE id = ?', it.qty - (it.ret_qty || 0), it.product_id);
       const P = prepareSale(input, settings, oldCost);
       store.run('DELETE FROM sale_items WHERE sale_id=?', id);
       store.run(`DELETE FROM stock_moves WHERE type='sale' AND ref_id=?`, id);
@@ -637,7 +642,7 @@ function createService(store) {
       );
       writeSaleBody(id, old.invoice_no, P);
       const pick = (x) => ({ date: x.date, customer_id: x.customer_id, total: x.total, discount: x.discount, paid: x.paid, due: x.due,
-        items: x.items.map((i) => ({ product_id: i.product_id, name: i.name, qty: i.qty, price: i.price })) });
+        items: x.items.map((i) => ({ product_id: i.product_id, name: i.name, qty: i.qty, ret: i.ret_qty || 0, price: i.price })) });
       const now = S.getSale(id);
       logEdit('sale', id, old.invoice_no, pick(old), pick(now));
       return now;
@@ -680,11 +685,13 @@ function createService(store) {
       store.run(`UPDATE sales SET status='cancelled', cancelled_at=datetime('now','localtime'), cancel_reason=? WHERE id=?`,
         clean(reason), id);
       for (const it of sale.items) {
+        const back = it.qty - (it.ret_qty || 0);          // returned goods are already back on the shelf
+        if (back <= 0) continue;
         store.run(
           `INSERT INTO stock_moves(product_id,date,type,qty,cost_price,ref_id,note) VALUES(?,?,?,?,?,?,?)`,
-          it.product_id, dateStr(), 'sale_cancel', it.qty, it.cost, id, `Cancelled ${sale.invoice_no}`
+          it.product_id, dateStr(), 'sale_cancel', back, it.cost, id, `Cancelled ${sale.invoice_no}`
         );
-        store.run('UPDATE products SET stock = stock + ? WHERE id = ?', it.qty, it.product_id);
+        store.run('UPDATE products SET stock = stock + ? WHERE id = ?', back, it.product_id);
       }
       if (sale.due > 0 && sale.customer_id) {
         store.run(
@@ -716,7 +723,7 @@ function createService(store) {
     const cancelled = store.get(
       `SELECT COUNT(*) AS n FROM sales WHERE status='cancelled' AND date BETWEEN ? AND ?`, f, t).n;
     const items = store.get(
-      `SELECT COALESCE(SUM(si.qty),0) AS qty FROM sale_items si JOIN sales s ON s.id = si.sale_id
+      `SELECT COALESCE(SUM(si.qty - si.ret_qty),0) AS qty FROM sale_items si JOIN sales s ON s.id = si.sale_id
        WHERE s.status='active' AND s.date BETWEEN ? AND ?`, f, t).qty;
 
     const perDay = store.all(
@@ -728,7 +735,7 @@ function createService(store) {
     for (const d of perDay) d.recovered = recPerDay[d.date] || 0;
 
     const topProducts = store.all(
-      `SELECT si.name, SUM(si.qty) AS qty, SUM(si.total) AS revenue
+      `SELECT si.name, SUM(si.qty - si.ret_qty) AS qty, SUM(si.total) AS revenue
        FROM sale_items si JOIN sales s ON s.id = si.sale_id
        WHERE s.status='active' AND s.date BETWEEN ? AND ?
        GROUP BY si.product_id ORDER BY revenue DESC LIMIT 10`, f, t);

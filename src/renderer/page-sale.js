@@ -27,17 +27,19 @@ App.pages.sale = {
             </div>
             <div class="cart" id="cart"></div>
             <div class="cart-foot">
-              <div class="sum-row"><span>Subtotal</span><span id="subtotal" class="num">Rs 0</span></div>
-              <div class="sum-row"><span>Discount</span><input type="number" id="discount" min="0" step="any" placeholder="0"></div>
+              <div class="sum-mini">Subtotal <b id="subtotal" class="num">Rs 0</b><span id="retRow" hidden> · Returned items <b id="retAmt" class="num red">Rs 0</b> <span class="muted">(taken off)</span></span></div>
+              <div class="foot-grid">
+                <label class="f"><span>Discount</span><input type="number" id="discount" min="0" step="any" placeholder="0"></label>
+                <label class="f"><span>Amount received</span><input type="number" id="paid" min="0" step="any"></label>
+              </div>
               <div class="sum-row total"><span>Total</span><span id="total" class="num">Rs 0</span></div>
-              <div class="sum-row"><span>Amount received</span><input type="number" id="paid" min="0" step="any"></div>
               <div class="sum-row"><span class="muted small quick"><button class="btn sm" id="fullPaid">Full payment</button><button class="btn sm" id="allUdhar">All udhar</button></span>
                 <span>Udhar: <b id="due" class="num">Rs 0</b></span></div>
               <div class="sum-row"><select id="method" style="width:auto">
                   <option value="cash">Cash</option><option value="bank">Bank transfer</option>
                   <option value="wallet">EasyPaisa / JazzCash</option><option value="cheque">Cheque</option></select>
-                <input type="text" id="note" placeholder="Note (optional)" style="width:230px;text-align:left"></div>
-              <div style="display:flex;gap:8px;margin-top:10px">
+                <input type="text" id="note" placeholder="Note (optional)" style="flex:1;text-align:left"></div>
+              <div style="display:flex;gap:8px;margin-top:8px">
                 <button class="btn" id="clear">Clear</button>
                 <button class="btn teal grow" id="save" style="flex:1">Save</button>
                 <button class="btn primary" id="savePrint" style="flex:1.3">Save &amp; Receipt</button>
@@ -48,7 +50,11 @@ App.pages.sale = {
       </div>`;
 
     const el = (id) => $('#' + id, root);
-    const subtotal = () => cart.items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
+    const retOf = (i) => Math.min(Number(i.ret) || 0, Number(i.qty) || 0);
+    const lineNet = (i) => ((Number(i.qty) || 0) - retOf(i)) * (Number(i.price) || 0);   // what the customer keeps
+    const grossAmt = () => cart.items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
+    const retAmt = () => cart.items.reduce((s, i) => s + retOf(i) * (Number(i.price) || 0), 0);
+    const subtotal = () => cart.items.reduce((s, i) => s + lineNet(i), 0);
     const totalAmt = () => Math.max(0, subtotal() - (Number(cart.discount) || 0));
     const paidAmt = () => (cart.paid === null || cart.paid === '' ? totalAmt() : Number(cart.paid) || 0);
 
@@ -82,19 +88,24 @@ App.pages.sale = {
     }
 
     // ----- cart
+    const retNote = (i) => (retOf(i) > 0 ? `returned — ${money(retOf(i) * (Number(i.price) || 0))} off` : '(if returned)');
     function drawCart() {
       el('cart').innerHTML = cart.items.length ? `<table><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Price (per unit)</th><th class="r">Amount</th><th></th></tr></thead><tbody>
-        ${cart.items.map((i, idx) => `<tr data-idx="${idx}"><td>${esc(i.name)}<div class="muted small">${qty(i.stock)} ${esc(i.unit || 'pcs')} in stock</div></td>
+        ${cart.items.map((i, idx) => `<tr data-idx="${idx}"><td>${esc(i.name)}<div class="muted small">${qty(i.stock)} ${esc(i.unit || 'pcs')} in stock</div>
+          ${cart.editing ? `<div class="retline">Return <input class="ret" type="number" min="0" step="any" value="${i.ret || ''}" placeholder="0" data-f="ret"> <span class="muted small" data-retnote>${retNote(i)}</span></div>` : ''}</td>
           <td class="r"><input class="qty" type="number" min="0" step="any" value="${i.qty}" data-f="qty">${i.unit && i.unit !== 'pcs' ? `<div class="muted small">${esc(i.unit)}</div>` : ''}</td>
           <td class="r"><input class="price" type="number" min="0" step="any" value="${i.price}" data-f="price"></td>
-          <td class="r num" data-line>${qty((Number(i.qty) || 0) * (Number(i.price) || 0))}</td>
+          <td class="r num" data-line>${qty(lineNet(i))}</td>
           <td><button class="icon-btn" data-del title="Remove">×</button></td></tr>`).join('')}</tbody></table>`
         : `<div class="empty">Click a product on the left to add it to the bill.</div>`;
     }
     function drawTotals() {
       const total = totalAmt();
       const paid = paidAmt();
-      el('subtotal').textContent = money(subtotal());
+      if (cart.paid !== null && cart.paid !== '' && Number(cart.paid) > total) cart.paid = String(total);   // a return can make the bill smaller than what was paid
+      el('subtotal').textContent = money(grossAmt());
+      el('retRow').hidden = !(retAmt() > 0);
+      el('retAmt').textContent = '- ' + money(retAmt());
       el('total').textContent = money(total);
       el('paid').value = cart.paid === null ? (total ? String(total) : '') : cart.paid;
       const due = Math.max(0, total - paid);
@@ -121,8 +132,11 @@ App.pages.sale = {
     el('cart').addEventListener('input', (e) => {
       const tr = e.target.closest('tr[data-idx]');
       if (!tr || !e.target.dataset.f) return;
-      cart.items[Number(tr.dataset.idx)][e.target.dataset.f] = e.target.value;
-      $('[data-line]', tr).textContent = qty((Number(cart.items[Number(tr.dataset.idx)].qty) || 0) * (Number(cart.items[Number(tr.dataset.idx)].price) || 0));
+      const it = cart.items[Number(tr.dataset.idx)];
+      it[e.target.dataset.f] = e.target.value;
+      if (e.target.dataset.f === 'ret' && Number(it.ret) > Number(it.qty)) { it.ret = String(it.qty); e.target.value = it.ret; toast('Cannot return more than was sold', 'error'); }
+      $('[data-line]', tr).textContent = qty(lineNet(it));
+      const rn = $('[data-retnote]', tr); if (rn) rn.textContent = retNote(it);
       drawTotals();
     });
     el('cart').addEventListener('click', (e) => {
@@ -165,7 +179,7 @@ App.pages.sale = {
         const payload = {
           date: cart.date,
           customer_id: cart.customer_id ? Number(cart.customer_id) : null,
-          items: cart.items.map((i) => ({ product_id: i.product_id, qty: Number(i.qty), price: Number(i.price) })),
+          items: cart.items.map((i) => ({ product_id: i.product_id, qty: Number(i.qty), price: Number(i.price), ret: Number(i.ret) || 0 })),
           discount: cart.discount === '' ? 0 : Number(cart.discount),
           paid: cart.paid === null || cart.paid === '' ? undefined : Number(cart.paid),
           method: cart.method,
