@@ -7,8 +7,8 @@ const StockCrypto = require('../docs/stockcrypto.js');
 
 (async () => {
   const ID = 'a'.repeat(32), PASS = 'abcdefghij', OLD = 'ghp_oldoldoldoldoldoldoldold12', NEW = 'ghp_newnewnewnewnewnewnewnew34';
-  let stock = 1, key = OLD, gets = 0, conditional = 0;
-  const snap = async () => StockCrypto.encrypt({ v: 1, ts: new Date().toISOString(), shop: 'Noor', key, items: [{ i: 1, n: 'Plate', k: '', c: 100, s: 150, q: stock, u: 'pcs' }], cust: [], custAll: [], sups: [], imported: [], billsDone: [], paysDone: [], spaysDone: [] }, PASS);
+  let oldTs = false, stock = 1, key = OLD, gets = 0, conditional = 0;
+  const snap = async () => StockCrypto.encrypt({ v: 1, ts: oldTs ? new Date(Date.now() - 5 * 86400000).toISOString() : new Date().toISOString(), shop: 'Noor', key, items: [{ i: 1, n: 'Plate', k: '', c: 100, s: 150, q: stock, u: 'pcs' }], cust: [], custAll: [], sups: [], imported: [], billsDone: [], paysDone: [], spaysDone: [] }, PASS);
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 390, height: 800 } });
   const page = await ctx.newPage();
@@ -62,6 +62,12 @@ const StockCrypto = require('../docs/stockcrypto.js');
   await page.waitForTimeout(500);
   stock = 9;
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('crockery.maal.v1')).products.items[0].q === 9, null, { timeout: 20000 });
+  // 6) the laptop has not sent for days: the phone says so clearly
+  assert.equal(await page.locator('#staleBar').isVisible(), false);
+  oldTs = true; stock = 10;
+  await page.waitForFunction(() => !document.getElementById('staleBar').hidden, null, { timeout: 20000 });
+  assert.match(await page.textContent('#staleBar'), /5 days old/);
+  await page.screenshot({ path: '/tmp/stale-bar.png' });
   await browser.close();
   assert.deepEqual(errors, []);
   console.log('PHONE KEY TEST OK  (gets:', gets, 'conditional 304:', conditional - before >= 0 ? conditional : 0, ')');

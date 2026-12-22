@@ -268,3 +268,9 @@ Settings -> **Stock online for the phone**: GitHub token (sirf "gist" permission
 ## v1.2.1
 - New Sale / Edit bill: the bill grows with its items — every item is visible, no small scroll box; the totals are compact.
 - Edit bill: **Return** box under each item. Returned goods go back to stock, the amount comes off the bill (udhar shrinks, or the amount received is lowered), and the receipt says “Returned: 1 of Jug  - Rs 300”. Reports count only what the customer kept.
+
+## v1.2.2
+- Laptop: a red bar on every screen when the phone is not getting new stock (e.g. the GitHub key ended) or the key ends within 7 days, with a **Fix now** button. An ended key is now noticed even when there is nothing to send.
+- Laptop: sends a small "I am alive" update every 5 minutes; backs off 2 minutes if GitHub asks to slow down.
+- Laptop: a downloaded program update installs by itself when the computer has been idle for 10 minutes (shops that never close the program were stuck on old versions).
+- Phone: a red bar "This data is N days old …" when the laptop has not sent anything for 20+ minutes; checks every 6 seconds.

@@ -243,3 +243,29 @@ test('key: expiry date from the GitHub header is reported', async () => {
     assert.ok(st.tokenDaysLeft >= 4 && st.tokenDaysLeft <= 6, 'days left: ' + st.tokenDaysLeft);
   } finally { srv.close(); }
 });
+
+test('alive + problems: heartbeat refreshes the time, an ended key is shown even when nothing needs sending', async () => {
+  const { srv, gists, api } = await fakeGithub();
+  const { ss } = setup(api);
+  try {
+    await ss.connect('ghp_goodtoken_goodtoken_1234');
+    const pass = ss.status().link.split('#sync=')[1].split('&')[0].split('.')[1];
+    const tsOf = async () => (await StockCrypto.decrypt(gists['a'.repeat(32)]['stock.json'].content, pass)).ts;
+    const t1 = await tsOf();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(ss.heartbeatDue(), false, 'not due right after sending');
+    ss.heartbeatMs = 1;
+    assert.equal(ss.heartbeatDue(), true);
+    await ss.push({ force: ss.heartbeatDue() });          // nothing changed, but the time is renewed
+    assert.notEqual(await tsOf(), t1);
+    // the key ends while nothing is waiting to be sent
+    ss.s.token = 'ghp_expiredtoken_expiredtoken_0';
+    await ss.poll();
+    assert.equal(ss.status().state, 'error');
+    assert.match(ss.status().lastError, /did not accept/);
+    // and it clears itself once a good key is in
+    ss.s.token = 'ghp_goodtoken_goodtoken_1234';
+    await ss.poll();
+    assert.equal(ss.status().state, 'ok');
+  } finally { srv.close(); }
+});

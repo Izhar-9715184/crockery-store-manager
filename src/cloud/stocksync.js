@@ -113,7 +113,7 @@ class StockSync {
     try {
       const { content, count } = await this._payload();
       const g = await this._req('POST', '/gists', { description: 'Crockery shop stock (locked)', public: false, files: { [FILE]: { content } } }, token);
-      this.s.gistId = g.id; this.s.count = count; this.s.lastOk = new Date().toISOString(); this.s.lastError = '';
+      this.s.gistId = g.id; this.s.count = count; this.s.lastOk = new Date().toISOString(); this.s.lastError = ''; this.lastPushAt = Date.now();
       this.sentWrites = this.store.writes;
       this._save();
       return this.status();
@@ -150,8 +150,11 @@ class StockSync {
       try {
         const { content, count } = await this._payload();
         await this._req('PATCH', `/gists/${this.s.gistId}`, { files: { [FILE]: { content } } }, this.s.token);
-        this.sentWrites = w; this.s.count = count; this.s.lastOk = new Date().toISOString(); this.s.lastError = '';
-      } catch (e) { this.s.lastError = friendly(e); this.log(`stock sync: ${this.s.lastError}`); }
+        this.sentWrites = w; this.s.count = count; this.s.lastOk = new Date().toISOString(); this.s.lastError = ''; this.lastPushAt = Date.now(); this.backoffUntil = 0;
+      } catch (e) {
+        this.s.lastError = friendly(e); this.log(`stock sync: ${this.s.lastError}`);
+        if (e && (e.status === 403 || e.status === 429)) this.backoffUntil = Date.now() + 120000;   // GitHub asked us to slow down: wait 2 minutes
+      }
       this._save();
       this.busy = null;
       return this.status();
@@ -165,7 +168,13 @@ class StockSync {
   async poll() {
     if (!this.s.gistId) return;
     let g;
-    try { g = await this._req('GET', `/gists/${this.s.gistId}`, null, this.s.token); } catch (e) { return; }
+    try { g = await this._req('GET', `/gists/${this.s.gistId}`, null, this.s.token); }
+    catch (e) {
+      // a dead key / deleted copy must be seen by the owner even when there is nothing to send; plain "no internet" is not an error
+      if (e && (e.status === 401 || e.status === 403 || e.status === 404)) { this.s.lastError = friendly(e); this._save(); }
+      return;
+    }
+    if (this.s.lastError && /did not accept|refused|not found/.test(this.s.lastError)) { this.s.lastError = ''; this._save(); }
     const waiting = [];
     const billErrors = [];
     const remove = {};
@@ -233,6 +242,8 @@ class StockSync {
   waitingList() { return this.waiting.map((w) => ({ id: w.id, date: w.date, supplier: w.supplier, lines: w.lines, text: w.text })); }
 
   dirty() { return !!this.s.gistId && this.store.writes !== this.sentWrites; }
+  /** Every few minutes the laptop says "I am alive" (a fresh time in the locked copy), so the phone can tell a closed laptop from a quiet shop. */
+  heartbeatDue() { return !!this.s.gistId && Date.now() - (this.lastPushAt || 0) > (this.heartbeatMs || 5 * 60 * 1000); }
 
   /** Choose whether customers' udhar is also put online (locked) for the phone's Udhar tab. */
   async setUdhar(on) {
@@ -252,7 +263,7 @@ class StockSync {
       this.tick++;
       if (this.ticking) return;
       this.ticking = true;
-      (this.tick % this.pollEvery === 0 ? this.poll() : Promise.resolve()).catch(() => {}).then(() => this.push()).catch(() => {})
+      (this.tick % this.pollEvery === 0 ? this.poll() : Promise.resolve()).catch(() => {}).then(() => (Date.now() < (this.backoffUntil || 0) ? null : this.push({ force: this.heartbeatDue() }))).catch(() => {})
         .then(() => { this.ticking = false; });
     }, this.intervalMs);
     if (this.timer.unref) this.timer.unref();

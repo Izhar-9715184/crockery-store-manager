@@ -173,6 +173,16 @@
     if (r.status === 401) { const before = data.sync.key; lastEtag = ''; await fetchOnline(false); if (data.sync.key && data.sync.key !== before) r = await go(); }
     return r;
   }
+  /** A red bar when the laptop has not sent anything for a long time: the shop's laptop is closed, offline, or its GitHub key ended. */
+  function staleCheck() {
+    const bar = $('#staleBar');
+    const ts = data.sync && data.products && data.products.ts ? Date.parse(data.products.ts) : 0;
+    const mins = ts ? Math.floor((Date.now() - ts) / 60000) : 0;
+    if (!ts || mins < 20) { bar.hidden = true; return; }
+    const age = mins < 120 ? `${mins} minutes` : mins < 2880 ? `${Math.round(mins / 60)} hours` : `${Math.round(mins / 1440)} days`;
+    bar.innerHTML = `<b>This data is ${age} old.</b> The shop's laptop has not sent anything since ${esc(fmtTs(ts))}. The laptop program may be closed, the laptop offline, or its GitHub key may have ended — on the laptop open Settings → Stock online → <b>Change key</b>.`;
+    bar.hidden = false;
+  }
   async function fetchOnline(showErr) {
     if (!data.sync) return false;
     if (!navigator.onLine) { syncMsg = 'Offline — showing the last copy saved on this phone'; return false; }
@@ -211,6 +221,7 @@
       data.bills = data.bills.filter((bl) => bl.status === 'pending' || !(data.products.billsDone || []).includes(bl.id) || Date.now() - bl.at < 3 * 86400000).slice(0, 30);
       save(); renderFields(); updateHint(); renderStock(); renderUdhar(); renderKarz(); renderBill();
       lastEtag = etag;
+      staleCheck();
       syncMsg = `Updated online · ${items.length} products`;
       return true;
     } catch (e) {
@@ -438,7 +449,7 @@
   }
 
   // ------------------------------------------------------------------ menu, history, product list, help
-  const PAGE_VERSION = 'v1.2.0';   // shown in the menu so you can tell which page this phone has
+  const PAGE_VERSION = 'v1.2.2';   // shown in the menu so you can tell which page this phone has
   const drawerOpen = (on) => {
     $('#drawerWrap').hidden = !on;
     $('#menuBtn').setAttribute('aria-expanded', on ? 'true' : 'false');
@@ -1033,7 +1044,8 @@
       refreshing = true;
       try { await fetchOnline(false); } finally { refreshing = false; }
     };
-    setInterval(() => { if (data.sync && data.sync.key) auto(); }, 8000);
+    setInterval(staleCheck, 30000); staleCheck();
+    setInterval(() => { if (data.sync && data.sync.key) auto(); }, 6000);
     setInterval(() => { if (data.sync && !data.sync.key) auto(); }, 90000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') auto(); });
     if (data.bills.some((x) => x.status === 'pending')) sendPending();

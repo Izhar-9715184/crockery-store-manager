@@ -345,6 +345,19 @@ function setupUpdater() {
   autoUpdater.on('update-downloaded', (i) => {
     try { store.backup(`pre-update-v${app.getVersion()}`); } catch (e) { log(`pre-update backup: ${e.message}`); }
     setUpdate({ status: 'ready', version: i.version, percent: 100 });
+    // A shop that never closes the program would never get the new version. So when the computer has been left alone
+    // for 10 minutes (nobody is selling), it installs by itself and opens again.
+    if (!global.__idleInstall) {
+      global.__idleInstall = setInterval(() => {
+        try {
+          if (updateState.status === 'ready' && require('electron').powerMonitor.getSystemIdleTime() >= 600) {
+            log('installing the downloaded update (computer idle)');
+            try { store.backup(`pre-update-v${app.getVersion()}`); } catch (e) { log(`pre-update backup: ${e.message}`); }
+            autoUpdater.quitAndInstall(false, true);
+          }
+        } catch (e) { log(`idle install: ${e.message}`); }
+      }, 60 * 1000);
+    }
   });
   // No internet is normal for a shop - never bother the user, just remember it.
   autoUpdater.on('error', (e) => setUpdate({ status: 'error', message: e == null ? 'unknown' : e.message }));

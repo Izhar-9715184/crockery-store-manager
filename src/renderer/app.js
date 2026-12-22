@@ -28,9 +28,18 @@ App.go = async function go(id, arg) {
   }
 };
 
+let bannerState = { u: null, recovered: null, sync: null };
 function drawBanners(u, recovered) {
+  bannerState.u = u; bannerState.recovered = recovered;
   const b = $('#banners');
   b.innerHTML = '';
+  const sy = bannerState.sync;
+  if (sy && (sy.state === 'error' || (sy.tokenDaysLeft !== null && sy.tokenDaysLeft !== undefined && sy.tokenDaysLeft <= 7))) {
+    const msg = sy.state === 'error' ? `The phone is <b>not getting new stock</b>: ${esc(sy.lastError || 'sending failed')}` : `The GitHub key for the phone ${sy.tokenDaysLeft <= 0 ? 'has <b>ended</b>' : `ends in <b>${sy.tokenDaysLeft} day${sy.tokenDaysLeft === 1 ? '' : 's'}</b>`}.`;
+    const el = h(`<div class="banner warn"><span>${msg} Press <b>Fix now</b>, then <b>Change key</b>.</span><button class="btn">Fix now</button></div>`);
+    $('button', el).addEventListener('click', () => App.go('settings'));
+    b.append(el);
+  }
   if (recovered) {
     b.append(h(`<div class="banner warn">Your data file was damaged (for example by a power cut). It was restored automatically from the backup “${esc(recovered.from)}”. Entries made after that backup may need to be re-entered.</div>`));
   }
@@ -74,6 +83,8 @@ async function boot() {
     const info = await window.sys.info();
     $('#versionLabel').textContent = `Version ${info.version}`;
     drawBanners(info.update, info.db.recovered);
+    const watchSync = async () => { try { bannerState.sync = await window.sys.stockSyncStatus(); drawBanners(bannerState.u, bannerState.recovered); } catch (_) { /* later */ } };
+    watchSync(); setInterval(watchSync, 30000);
     window.sys.onUpdateStatus((u) => { drawBanners(u, info.db.recovered); if (App.onUpdate) App.onUpdate(u); });
   } catch (e) {
     toast(e.message, 'error');
