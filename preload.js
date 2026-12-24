@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('sys', {
   stockSyncConnect: (token) => ipcRenderer.invoke('sys:stockSyncConnect', token),
   stockSyncReplaceToken: (t) => ipcRenderer.invoke('sys:stockSyncReplaceToken', t),
   onSyncImported: (cb) => ipcRenderer.on('sync-imported', () => cb()),
+  stockSyncAssign: (n, id) => ipcRenderer.invoke('sys:stockSyncAssign', n, id),
   stockSyncNow: () => ipcRenderer.invoke('sys:stockSyncNow'),
   stockSyncStop: () => ipcRenderer.invoke('sys:stockSyncStop'),
   stockSyncDismiss: (name) => ipcRenderer.invoke('sys:stockSyncDismiss', name),

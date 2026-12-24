@@ -449,7 +449,7 @@
   }
 
   // ------------------------------------------------------------------ menu, history, product list, help
-  const PAGE_VERSION = 'v1.2.2';   // shown in the menu so you can tell which page this phone has
+  const PAGE_VERSION = 'v1.2.3';   // shown in the menu so you can tell which page this phone has
   const drawerOpen = (on) => {
     $('#drawerWrap').hidden = !on;
     $('#menuBtn').setAttribute('aria-expanded', on ? 'true' : 'false');
@@ -654,7 +654,7 @@
   async function uploadPay(py) {
     if (!data.sync || !data.sync.key) throw new Error('This phone is not connected for sending. Open the link from the laptop again.');
     if (!navigator.onLine) throw new Error('offline');
-    const content = await self.StockCrypto.encrypt({ v: 1, id: py.id, date: py.date, cn: py.cn, amount: py.amount, method: py.method, note: py.note }, data.sync.pass);
+    const content = await self.StockCrypto.encrypt({ v: 1, id: py.id, date: py.date, cn: py.cn, cid: py.ci || 0, amount: py.amount, method: py.method, note: py.note }, data.sync.pass);
     const r = await gistPatch(JSON.stringify({ files: { ['pay-' + py.id + '.json']: { content } } }));
     if (!r.ok) throw new Error(r.status === 401 ? 'The GitHub key is not accepted. Ask the shop to press “Change key” on the laptop, then open this page again here.' : `Could not send (${r.status}). Try again.`);
     py.status = 'sent';
@@ -669,7 +669,7 @@
   async function uploadSPay(py) {
     if (!data.sync || !data.sync.key) throw new Error('This phone is not connected for sending. Open the link from the laptop again.');
     if (!navigator.onLine) throw new Error('offline');
-    const content = await self.StockCrypto.encrypt({ v: 1, id: py.id, date: py.date, sn: py.cn, amount: py.amount, method: py.method, note: py.note }, data.sync.pass);
+    const content = await self.StockCrypto.encrypt({ v: 1, id: py.id, date: py.date, sn: py.cn, si: py.ci || 0, amount: py.amount, method: py.method, note: py.note }, data.sync.pass);
     const r = await gistPatch(JSON.stringify({ files: { ['sp-' + py.id + '.json']: { content } } }));
     if (!r.ok) throw new Error(r.status === 401 ? 'The GitHub key is not accepted. Ask the shop to press “Change key” on the laptop, then open this page again here.' : `Could not send (${r.status}). Try again.`);
     py.status = 'sent';
@@ -804,7 +804,7 @@
       <div class="row2"><button class="btn block" id="cu_share">Send details (picture / PDF)</button><button class="btn block" id="cu_sms">SMS / WhatsApp text</button></div>
       ${c.p ? `<a class="btn block call" href="tel:${esc(String(c.p).replace(/[^+\d]/g, ''))}">Call ${esc(c.p)}</a>` : ''}
       <h2 style="margin:16px 2px 8px;font-size:15px">Latest entries</h2>
-      <div class="item-row" style="padding-top:2px;padding-bottom:2px">${mine.map((x) => `<div class="entry"><div><b>${karz ? 'Paid to him (this phone)' : 'Payment received (this phone)'}</b><div class="muted small">${esc(nice(x.date))} · ${x.status === 'sent' ? 'sent — the laptop will count it' : 'waiting for internet'}</div></div><div class="minus">−${fmt(x.amount)}</div></div>`).join('')}${c.e.length ? c.e.map((x) => `<div class="entry"><div><b>${esc(typ[x.t] || x.t)}</b><div class="muted small">${esc(nice(x.d))}${x.n ? ' · ' + esc(x.n) : ''}</div></div>
+      <div class="item-row" style="padding-top:2px;padding-bottom:2px">${mine.map((x) => `<div class="entry"><div><b>${karz ? 'Paid to him (this phone)' : 'Payment received (this phone)'}</b><div class="muted small">${esc(nice(x.date))} · ${x.status === 'sent' ? (Date.now() - x.at > 3600000 ? '<span style="color:#ff9b8f">sent, but the laptop has NOT counted it yet — on the laptop open Settings → Stock online</span>' : 'sent — the laptop will count it') : 'waiting for internet'}</div></div><div class="minus">−${fmt(x.amount)}</div></div>`).join('')}${c.e.length ? c.e.map((x) => `<div class="entry"><div><b>${esc(typ[x.t] || x.t)}</b><div class="muted small">${esc(nice(x.d))}${x.n ? ' · ' + esc(x.n) : ''}</div></div>
         <div class="${x.db ? 'plus' : 'minus'}">${x.db ? '+' + fmt(x.db) : '−' + fmt(x.cr)}</div></div>`).join('') : (mine.length ? '' : '<div class="muted small" style="padding:10px 0">No entries.</div>')}</div>`);
     $('#cu_pay', s.el).addEventListener('click', () => { s.close(); paymentSheet(c, kind); });
     $('#cu_share', s.el).addEventListener('click', () => sendDetails(c, kind, 'file'));
@@ -879,7 +879,7 @@
       const amount = num($('#rv_amt', s.el).value);
       if (!(amount > 0)) return toast(karz ? 'Enter the amount paid' : 'Enter the amount received', true);
       if (amount > due + 0.009) return toast(`More than the ${karz ? 'karz' : 'udhar'} (${money(due)})`, true);
-      const py = { id: (karz ? 'sp-' : 'py-') + rid().slice(2), at: Date.now(), date: ymd(new Date()), cn: c.n, amount, method, note: $('#rv_note', s.el).value.trim(), status: 'pending' };
+      const py = { id: (karz ? 'sp-' : 'py-') + rid().slice(2), at: Date.now(), date: ymd(new Date()), cn: c.n, ci: c.i || 0, amount, method, note: $('#rv_note', s.el).value.trim(), status: 'pending' };
       (karz ? data.spays : data.pays).unshift(py); save();
       s.close();
       let msg = 'Saved. It will be sent when the phone has internet.';

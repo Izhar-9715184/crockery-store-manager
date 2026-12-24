@@ -274,3 +274,7 @@ Settings -> **Stock online for the phone**: GitHub token (sirf "gist" permission
 - Laptop: sends a small "I am alive" update every 5 minutes; backs off 2 minutes if GitHub asks to slow down.
 - Laptop: a downloaded program update installs by itself when the computer has been idle for 10 minutes (shops that never close the program were stuck on old versions).
 - Phone: a red bar "This data is N days old …" when the laptop has not sent anything for 20+ minutes; checks every 6 seconds.
+
+## v1.2.3
+- Payments from the phone (to a wholesaler / from a customer) are matched by the person's number first, so a renamed or re-spelled name no longer blocks them. If one still cannot find its person, Settings → Stock online lists it with the reason and an **Add it to: [choose] → Add payment** box.
+- Phone: a payment that the laptop has not counted for over an hour is shown in red with where to look.

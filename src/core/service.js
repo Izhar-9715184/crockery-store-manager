@@ -957,13 +957,14 @@ function createService(store) {
    * A payment the owner took on the phone while away from the shop: {v:1, id, date, cn, cid?, amount, method, note}.
    * Applied once (the phone id is unique), so a repeated upload never counts twice.
    */
-  S.receivePaymentFromPhone = (b) =>
+  S.receivePaymentFromPhone = (b, forceId) =>
     store.tx(() => {
       if (!b || b.v !== 1 || typeof b.id !== 'string' || !/^[A-Za-z0-9_-]{4,64}$/.test(b.id)) fail('This is not a payment from the phone');
       if (store.get('SELECT id FROM ledger WHERE phone_id=?', b.id)) return { status: 'done', id: b.id };
-      let cust = b.cid ? store.get('SELECT id, name FROM customers WHERE id=? AND active=1', b.cid) : null;
-      if (cust && clean(b.cn) && cust.name.toLowerCase() !== clean(b.cn).toLowerCase()) cust = null;   // id belongs to somebody else now
-      if (!cust) cust = store.get('SELECT id, name FROM customers WHERE active=1 AND name = ? COLLATE NOCASE ORDER BY id', clean(b.cn));
+      let cust = forceId ? store.get('SELECT id, name FROM customers WHERE id=? AND active=1', forceId) : b.cid ? store.get('SELECT id, name FROM customers WHERE id=? AND active=1', b.cid) : null;
+      if (forceId && !cust) fail('Customer not found');
+      if (!forceId && cust && clean(b.cn) && cust.name.toLowerCase() !== clean(b.cn).toLowerCase()) cust = null;   // id belongs to somebody else now
+      if (!cust && !forceId) cust = store.get('SELECT id, name FROM customers WHERE active=1 AND name = ? COLLATE NOCASE ORDER BY id', clean(b.cn));
       if (!cust) fail(`Customer "${clean(b.cn)}" was not found`);
       const amount = r2(num(b.amount, 'Amount', { min: 0 }));
       if (amount <= 0) fail('Amount must be greater than zero');
@@ -973,11 +974,13 @@ function createService(store) {
     });
   S.phoneSupplierPayIds = () => store.all('SELECT phone_id FROM supplier_ledger WHERE phone_id IS NOT NULL ORDER BY id DESC LIMIT 300').map((r) => r.phone_id);
   /** A payment to a wholesaler made on the phone: {v:1, id, date, sn, amount, method, note}. Applied once. */
-  S.paySupplierFromPhone = (b) =>
+  S.paySupplierFromPhone = (b, forceId) =>
     store.tx(() => {
       if (!b || b.v !== 1 || typeof b.id !== 'string' || !/^[A-Za-z0-9_-]{4,64}$/.test(b.id)) fail('This is not a payment from the phone');
       if (store.get('SELECT id FROM supplier_ledger WHERE phone_id=?', b.id)) return { status: 'done', id: b.id };
-      const sup = store.get('SELECT id FROM suppliers WHERE active=1 AND name = ? COLLATE NOCASE', clean(b.sn));
+      // by number first (still right after the wholesaler was renamed), then by name; the owner can also pick the wholesaler by hand
+      const byId = (id) => (id ? store.get('SELECT id FROM suppliers WHERE active=1 AND id=?', id) : null);
+      const sup = forceId ? byId(forceId) : byId(b.si) || store.get('SELECT id FROM suppliers WHERE active=1 AND name = ? COLLATE NOCASE', clean(b.sn));
       if (!sup) fail(`Wholesaler "${clean(b.sn)}" was not found`);
       const amount = r2(num(b.amount, 'Amount', { min: 0 }));
       if (amount <= 0) fail('Amount must be greater than zero');
@@ -1031,7 +1034,7 @@ function createService(store) {
     return rows.map((c) => {
       const e = store.all('SELECT date, type, debit, credit, note FROM ledger WHERE customer_id=? ORDER BY date DESC, id DESC LIMIT 6', c.id)
         .map((x) => ({ d: x.date, t: x.type, db: x.debit, cr: x.credit, n: String(x.note || '').slice(0, 60) }));
-      return { n: c.name, p: c.phone || '', b: c.balance, e };
+      return { i: c.id, n: c.name, p: c.phone || '', b: c.balance, e };
     }).sort((a, b) => b.b - a.b);
   };
 
@@ -1044,7 +1047,7 @@ function createService(store) {
          LEFT JOIN stock_moves m ON m.id=l.move_id LEFT JOIN products p ON p.id=m.product_id
          WHERE l.supplier_id=? ORDER BY l.date DESC, l.id DESC LIMIT 6`, s.id)
         .map((x) => ({ d: x.date, t: x.type, db: x.debit, cr: x.credit, n: String(x.product ? `${x.product} × ${x.q}` : x.note || '').slice(0, 60) }));
-      return { n: s.name, p: s.phone || '', b: s.balance, e };
+      return { i: s.id, n: s.name, p: s.phone || '', b: s.balance, e };
     });
   };
   S.exportSupplierNamesForPhone = () => store.all('SELECT name FROM suppliers WHERE active=1 ORDER BY name COLLATE NOCASE LIMIT 300').map((r) => r.name);

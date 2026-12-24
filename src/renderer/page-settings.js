@@ -106,7 +106,8 @@ App.pages.settings = {
         ${st.tokenExpires ? `<div class="${st.tokenDaysLeft <= 14 ? 'red' : 'muted'} small" style="margin:6px 0">GitHub key ${st.tokenDaysLeft <= 0 ? 'has <b>expired</b>' : `works until <b>${esc(fmtStamp(st.tokenExpires).split(',')[0])}</b> (${st.tokenDaysLeft} days)`}.${st.tokenDaysLeft <= 14 ? ' Press <b>Change key</b> below and paste a new one — choose “No expiration” this time.' : ''}</div>` : ''}
         ${st.waiting ? `<div class="card" style="border:2px solid var(--amber,#d97706);margin:10px 0"><div class="pad"><b>${st.waiting} purchase list${st.waiting === 1 ? '' : 's'} from the phone ${st.waiting === 1 ? 'needs' : 'need'} your review</b> (a product name was new or different). Open <b>Products &amp; Stock → Import from phone</b> and press <b>Load waiting lists</b>.</div></div>` : ''}
         ${(st.billErrors || []).length ? `<div class="card" style="border:2px solid var(--red);margin:10px 0"><div class="pad"><b>${st.billErrors.length} bill${st.billErrors.length === 1 ? '' : 's'} from the phone could not be made</b>
-          ${st.billErrors.map((b, i) => `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:8px"><span class="small"><b>${esc(b.customer)}</b> · ${money(b.total)}<br><span class="red">${esc(b.error)}</span></span><button class="btn sm danger" data-dismiss="${esc(b.name)}">Remove</button></div>`).join('')}
+          ${st.billErrors.map((b, i) => `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line, #eee)"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span class="small"><b>${esc(b.customer)}</b> · ${money(b.total)}<br><span class="red">${esc(b.error)}</span></span><button class="btn sm danger" data-dismiss="${esc(b.name)}">Remove</button></div>
+            ${b.kind === 'sp' || b.kind === 'pay' ? `<div class="small" style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap">Add it to: <select data-who="${esc(b.name)}" data-kind="${esc(b.kind)}"><option value="">choose…</option></select><button class="btn sm teal" data-assign="${esc(b.name)}">Add payment</button></div>` : ''}</div>`).join('')}
           <p class="small muted" style="margin:8px 0 0">It is tried again by itself (for example after you add stock). Press Remove to throw it away, then write the bill here if needed.</p></div></div>` : ''}
         <label style="display:flex;gap:8px;align-items:flex-start;margin:8px 0"><input type="checkbox" id="ssUdhar" style="width:auto;margin-top:3px" ${st.udhar ? 'checked' : ''}><span>Also show <b>udhar</b> on the phone (Udhar tab): names, phone numbers, amounts owed and the last few entries of customers who owe money. Locked like the stock.</span></label>
         <p class="small muted" style="margin:6px 0">When you buy maal, the phone can send the list online. If every product name matches, the stock here goes up <b>by itself</b> (within a minute of the computer being on). Otherwise it waits for your review.</p>
@@ -115,6 +116,19 @@ App.pages.settings = {
         <div class="toolbar" style="margin-top:10px"><button class="btn primary" id="ssCopy">Copy link</button><button class="btn" id="ssNow">Send stock now</button><button class="btn" id="ssKey">Change key</button><span class="grow"></span><button class="btn" id="ssStop">Stop</button></div>`;
       el('ssCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(st.link); toast('Link copied. Send it to your phone.', 'ok'); } catch (_) { el('ssLink').select(); toast('Press Ctrl+C to copy', 'ok'); } });
       el('ssUdhar').addEventListener('change', (e) => safe(async () => { await window.sys.stockSyncUdhar(e.target.checked); toast(e.target.checked ? 'Udhar will show on the phone' : 'Udhar removed from the online copy', 'ok'); drawSync(); }));
+      // fill the "choose who" lists (wholesalers for money paid, customers for money received)
+      const lists = {};
+      for (const sel of card.querySelectorAll('select[data-who]')) {
+        const k = sel.dataset.kind;
+        if (!lists[k]) lists[k] = await rpc(k === 'sp' ? 'listSuppliers' : 'listCustomers', {});
+        sel.innerHTML += lists[k].map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+      }
+      card.querySelectorAll('[data-assign]').forEach((b) => b.addEventListener('click', () => safe(async () => {
+        const sel = card.querySelector(`select[data-who="${b.dataset.assign}"]`);
+        if (!sel.value) return toast('Choose the person first', 'error');
+        await window.sys.stockSyncAssign(b.dataset.assign, sel.value);
+        toast('Payment added', 'ok'); drawSync();
+      })));
       card.querySelectorAll('[data-dismiss]').forEach((b) => b.addEventListener('click', () => safe(async () => { await window.sys.stockSyncDismiss(b.dataset.dismiss); toast('Removed', 'ok'); drawSync(); })));
       el('ssKey').addEventListener('click', () => {
         const m = modal({ title: 'Change the GitHub key', body: `<p class="small" style="margin-top:0">Use this when the key ran out. Make a new one on github.com (Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token): tick <b>only “gist”</b> and choose Expiration <b>No expiration</b>. Paste it here.</p>

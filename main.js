@@ -275,6 +275,7 @@ function registerIpc() {
   ipcMain.handle('sys:stockSyncNow', () => needSync().push({ force: true }));
   ipcMain.handle('sys:stockSyncStop', () => needSync().stop());
   ipcMain.handle('sys:stockSyncReplaceToken', (_e, token) => needSync().replaceToken(token));
+  ipcMain.handle('sys:stockSyncAssign', (_e, name, id) => needSync().assignPayment(name, id));
   ipcMain.handle('sys:stockSyncDismiss', (_e, name) => needSync().dismissBill(name));
   ipcMain.handle('sys:stockSyncUdhar', (_e, on) => needSync().setUdhar(on));
   ipcMain.handle('sys:stockSyncWaiting', async () => { if (!stockSync) return []; await stockSync.poll().catch(() => {}); return stockSync.waitingList(); });

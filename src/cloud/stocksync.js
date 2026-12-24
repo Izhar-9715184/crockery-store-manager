@@ -41,6 +41,7 @@ class StockSync {
     this.busy = null;
     this.timer = null;
     this.waiting = [];     // phone purchases that need the owner's review
+    this.errFiles = {};
     this.billErrors = [];  // phone bills that could not be made yet (e.g. not enough stock)
     this.tick = 0;
   }
@@ -76,7 +77,7 @@ class StockSync {
   link() { return this.s.gistId ? `${this.pagesUrl}#sync=${this.s.gistId}.${this.s.pass}&key=${this.s.token}` : ''; }
   status() {
     return { state: !this.s.gistId ? 'off' : (this.s.lastError ? 'error' : 'ok'), lastOk: this.s.lastOk || null,
-      lastError: this.s.lastError || '', link: this.link(), products: this.s.count || 0, waiting: this.waiting.length, billErrors: this.billErrors.map((b) => ({ name: b.name, id: b.id, error: b.error, customer: b.customer, total: b.total })), udhar: this.s.udhar !== false, ...this._expiry() };
+      lastError: this.s.lastError || '', link: this.link(), products: this.s.count || 0, waiting: this.waiting.length, billErrors: this.billErrors.map((b) => ({ name: b.name, kind: b.kind, id: b.id, error: b.error, customer: b.customer, total: b.total })), udhar: this.s.udhar !== false, ...this._expiry() };
   }
   /** GitHub tells us (in a header) when the token stops working. Shown so the owner can renew it before that. */
   _expiry() {
@@ -188,7 +189,8 @@ class StockSync {
           remove[name] = null;
           if (r.status === 'created') imported = true;
         } catch (e) {
-          billErrors.push({ name, id: b && b.id, error: e.message, customer: `${b && b.sn ? b.sn : '?'} (paid to wholesaler)`, total: b && Number(b.amount) || 0 });
+          this.errFiles[name] = f.content;
+          billErrors.push({ name, kind: 'sp', id: b && b.id, error: e.message, customer: `${b && b.sn ? b.sn : '?'} (paid to wholesaler)`, total: b && Number(b.amount) || 0 });
         }
         continue;
       }
@@ -200,7 +202,8 @@ class StockSync {
           remove[name] = null;
           if (r.status === 'created') imported = true;
         } catch (e) {
-          billErrors.push({ name, id: b && b.id, error: e.message, customer: `${b && b.cn ? b.cn : '?'} (payment)`, total: b && Number(b.amount) || 0 });
+          this.errFiles[name] = f.content;
+          billErrors.push({ name, kind: 'pay', id: b && b.id, error: e.message, customer: `${b && b.cn ? b.cn : '?'} (payment received)`, total: b && Number(b.amount) || 0 });
         }
         continue;
       }
@@ -212,7 +215,7 @@ class StockSync {
           remove[name] = null;
           if (r.status === 'created') imported = true;
         } catch (e) {
-          billErrors.push({ name, id: b && b.id, error: e.message, customer: b && b.cn ? b.cn : 'Walk-in', total: b && b.lines ? b.lines.reduce((s, l) => s + (Number(l.q) || 0) * (Number(l.pr) || 0), 0) : 0 });
+          billErrors.push({ name, kind: 'bill', id: b && b.id, error: e.message, customer: b && b.cn ? b.cn : 'Walk-in', total: b && b.lines ? b.lines.reduce((s, l) => s + (Number(l.q) || 0) * (Number(l.pr) || 0), 0) : 0 });
         }
         continue;
       }
@@ -233,6 +236,20 @@ class StockSync {
     if (imported) { try { this.onImported(); } catch (_) { /* screen refresh only */ } await this.push({ force: true }); }
   }
   /** Remove a phone bill that cannot be made (the owner will write it again by hand if needed). */
+  /** A payment from the phone that could not find its person (renamed, typo ...): the owner picks the right one. */
+  async assignPayment(name, targetId) {
+    if (!/^(sp|pay)-[\w-]+\.json$/.test(String(name))) throw new Error('Not a payment');
+    const content = this.errFiles[name];
+    if (!content) throw new Error('This payment is no longer waiting. Press "Send stock now" and look again.');
+    const b = await StockCrypto.decrypt(content, this.s.pass);
+    if (name.startsWith('sp-')) this.service.paySupplierFromPhone(b, Number(targetId)); else this.service.receivePaymentFromPhone(b, Number(targetId));
+    delete this.errFiles[name];
+    this.billErrors = this.billErrors.filter((x) => x.name !== name);
+    try { await this._req('PATCH', `/gists/${this.s.gistId}`, { files: { [name]: null } }, this.s.token); } catch (e) { /* removed next time: it is counted only once */ }
+    try { this.onImported(); } catch (_) { /* screen */ }
+    await this.push({ force: true });
+    return this.status();
+  }
   async dismissBill(name) {
     if (!/^(bill|pay|sp)-[\w-]+\.json$/.test(name)) throw new Error('Not a phone bill');
     await this._req('PATCH', `/gists/${this.s.gistId}`, { files: { [name]: null } }, this.s.token);

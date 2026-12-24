@@ -269,3 +269,33 @@ test('alive + problems: heartbeat refreshes the time, an ended key is shown even
     assert.equal(ss.status().state, 'ok');
   } finally { srv.close(); }
 });
+
+test('wholesaler payment: found by number after a rename; a payment that cannot find its person can be given to the right one', async () => {
+  const { srv, gists, api } = await fakeGithub();
+  const { store, service, ss } = setup(api);
+  try {
+    const st = await ss.connect('ghp_goodtoken_goodtoken_1234');
+    const pass = st.link.split('#sync=')[1].split('&')[0].split('.')[1];
+    const gid = 'a'.repeat(32);
+    const sup = service.addSupplierKarz({ name: 'Alif Imarn Thermos', amount: 38450, date: '2026-12-20' });
+    await ss.push({ force: true });
+    const snap = await StockCrypto.decrypt(gists[gid]['stock.json'].content, pass);
+    assert.equal(snap.karz[0].i, sup.id, 'the phone list carries the wholesaler number');
+    // the phone paid him while the laptop name was different (typo fixed later)
+    service.saveSupplier({ id: sup.id, name: 'Alif Khan Imran Thermos', phone: '' });
+    gists[gid]['sp-sp-byid01.json'] = { content: await StockCrypto.encrypt({ v: 1, id: 'sp-byid01', date: '2026-12-19', sn: 'Alif Imarn Thermos', si: sup.id, amount: 8000, method: 'cash' }, pass) };
+    gists[gid]['sp-sp-lost01.json'] = { content: await StockCrypto.encrypt({ v: 1, id: 'sp-lost01', date: '2026-12-19', sn: 'Alif old spelling', amount: 7000, method: 'cash' }, pass) };
+    await ss.poll();
+    assert.equal(service.getSupplier(sup.id).balance, 30450, 'found by number');
+    assert.ok(!gists[gid]['sp-sp-byid01.json']);
+    const err = ss.status().billErrors.find((e) => e.kind === 'sp');
+    assert.ok(err && /not found/.test(err.error), 'the other one is listed with the reason');
+    // the owner picks the wholesaler
+    await ss.assignPayment(err.name, sup.id);
+    assert.equal(service.getSupplier(sup.id).balance, 23450);
+    assert.equal(ss.status().billErrors.length, 0);
+    assert.ok(!gists[gid]['sp-sp-lost01.json'], 'removed from the shared copy');
+    await ss.assignPayment(err.name, sup.id).then(() => assert.fail('only once'), () => {});
+    assert.equal(service.getSupplier(sup.id).balance, 23450, 'never counted twice');
+  } finally { srv.close(); store.close(); }
+});
